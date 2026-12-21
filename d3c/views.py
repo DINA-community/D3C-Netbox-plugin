@@ -1589,11 +1589,14 @@ class DeviceTypeEditView(generic.ObjectEditView):
             with transaction.atomic():
                 if device_type.id:
                     a_devicetype = DeviceType.objects.get(id=device_type.id)
+                    # make a snapshot before modifying, same as in NetBox's own ObjectEditView.post
+                    # to prevent a re-read and a WARNING, see https://github.com/DINA-community/D3C-Netbox-plugin/pull/145#issuecomment-7917624540
+                    a_devicetype.snapshot()
                     a_devicetype.manufacturer = Manufacturer.objects.get(id=manufacturer)
                     a_devicetype.model = model
                     a_devicetype.slug = model
                 else:
-                    a_devicetype = DeviceType.objects.create(manufacturer=Manufacturer.objects.get(id=manufacturer), model=model)
+                    a_devicetype = DeviceType(manufacturer=Manufacturer.objects.get(id=manufacturer), model=model)
                     a_devicetype.slug = model
 
                 a_devicetype.custom_field_data['model_number'] = model_number
@@ -1693,13 +1696,16 @@ class ModuleTypeEditView(generic.ObjectEditView):
             with transaction.atomic():
                 if module_type.id:
                     a_moduletype = ModuleType.objects.get(id=module_type.id)
+                    # Snapshot before modifying, as NetBox's ObjectEditView.post does
+                    # otherwise it re-reads the object and logs a warning
+                    a_moduletype.snapshot()
                     a_moduletype.manufacturer = Manufacturer.objects.get(id=manufacturer)
                     a_moduletype.model = model
                     a_moduletype.slug = model
                 else:
-                    a_moduletype = ModuleType.objects.create(manufacturer=Manufacturer.objects.get(id=manufacturer), model=model)
-                    a_moduletype.slug = model  
-                    
+                    a_moduletype = ModuleType(manufacturer=Manufacturer.objects.get(id=manufacturer), model=model)
+                    a_moduletype.slug = model
+
                 a_moduletype.custom_field_data['model_number'] = model_number
                 a_moduletype.custom_field_data['hardware_version'] = hardware_version
                 a_moduletype.custom_field_data['hardware_name'] = hardware_name
@@ -1733,12 +1739,16 @@ class ModuleTypeEditView(generic.ObjectEditView):
                     a_moduletype.rear_image=default_storage.save(str(request._files.get('rear_image')),ContentFile(request._files.get('rear_image').read()))
                 if 'update' in request.POST.keys():
                     a_moduletype.update = request.POST['update']
+
+                # Save all the form data now, because touching the many-to-many relation (tags)
+                # silently discards all fields that we haven't saved yet
+                a_moduletype.save()
+
                 a_moduletype.tags.clear()
                 if 'tags' in request.POST.keys():
                     print ("new:", request.POST.getlist('tags'))
                     for a_tag in request.POST.getlist('tags'):
                         a_moduletype.tags.add (Tag.objects.get(id=a_tag))
-                a_moduletype.save()
                 messages.success(request, f"moduletype record stored")
         except IntegrityError as err:
             messages.error(request, "moduletype record not saved: " + str(err))

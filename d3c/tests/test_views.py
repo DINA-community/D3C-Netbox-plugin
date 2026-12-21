@@ -1,6 +1,6 @@
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
-from dcim.models import Device, DeviceRole, DeviceType, Manufacturer, Site, Platform
+from dcim.models import Device, DeviceRole, DeviceType, Manufacturer, ModuleType, Site, Platform
 from django.contrib.messages import ERROR, get_messages
 from ipam.models import Service
 from utilities.testing import ModelViewTestCase, TestCase, create_tags
@@ -206,6 +206,76 @@ class DeviceTypeEditViewTestCase(ModelViewTestCase):
         device_type = DeviceType.objects.get()
         self.assertEqual(device_type.model,
                          'DeviceFamily ModelNumber 1 HardwareNumber 1 1.2 PN-9')
+
+    def test_edit(self):
+        self.add_permissions('dcim.change_devicetype')
+        device_type = DeviceType.objects.create(
+            manufacturer=self.manufacturer, model='Old Model', slug='old-model',
+            custom_field_data={'device_family': 'OldFamily'})
+
+        response = self.client.post(reverse('dcim:devicetype_edit', kwargs={'pk': device_type.pk}),
+                                    self._post_data(cf_device_family='NewFamily'))
+
+        self.assertHttpStatus(response, 302)
+        device_type.refresh_from_db()
+        self.assertEqual(device_type.model, 'NewFamily ModelNumber 1 HardwareNumber 1')
+        self.assertEqual(device_type.custom_field_data['device_family'], 'NewFamily')
+
+
+class ModuleTypeEditViewTestCase(ModelViewTestCase):
+    """
+    d3c replaces NetBox's ModuleTypeEditView, see DeviceTypeEditViewTestCase.
+    """
+    model = ModuleType
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.manufacturer = Manufacturer.objects.create(
+            name='Manufacturer 1', slug='manufacturer-1')
+
+    def _post_data(self, **overrides):
+        # The view reads these with request.POST[...], so all of them must be present
+        data = {
+            'manufacturer': self.manufacturer.pk,
+            'cf_module_family': 'ModuleFamily',
+            'cf_model_number': 'ModelNumber 1',
+            'cf_hardware_name': 'HardwareNumber 1',
+            'cf_hardware_version': '',
+            'cf_cpe': '',
+            'part_number': '',
+            'weight': '',
+            'weight_unit': '',
+            'description': '',
+            'airflow': '',
+            'comments': '',
+        }
+        data.update(overrides)
+        return data
+
+    def test_create(self):
+        self.add_permissions('dcim.add_moduletype')
+
+        response = self.client.post(reverse('dcim:moduletype_add'), self._post_data())
+
+        self.assertHttpStatus(response, 302)
+        module_type = ModuleType.objects.get()
+        self.assertEqual(module_type.model, 'ModuleFamily ModelNumber 1 HardwareNumber 1')
+        self.assertEqual(module_type.custom_field_data['module_family'], 'ModuleFamily')
+
+    def test_edit(self):
+        self.add_permissions('dcim.change_moduletype')
+        module_type = ModuleType.objects.create(
+            manufacturer=self.manufacturer, model='Old Model',
+            custom_field_data={'module_family': 'OldFamily'})
+
+        response = self.client.post(reverse('dcim:moduletype_edit', kwargs={'pk': module_type.pk}),
+                                    self._post_data(cf_module_family='NewFamily', comments='Edited'))
+
+        self.assertHttpStatus(response, 302)
+        module_type.refresh_from_db()
+        self.assertEqual(module_type.model, 'NewFamily ModelNumber 1 HardwareNumber 1')
+        self.assertEqual(module_type.custom_field_data['module_family'], 'NewFamily')
+        self.assertEqual(module_type.comments, 'Edited')
 
 class FindingImportViewTestCase(TestCase):
     """
